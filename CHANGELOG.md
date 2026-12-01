@@ -2,10 +2,13 @@
 
 Všechny významné změny a historie verzí v projektu DRATEK eInk.
 
-## [Unreleased]
+## [1.0.3-matej.2] - 2026-12-01
 
 ### Přidáno
 
+- **Obrazovky (screens):** Home Assistant sám vykreslí displej z Python souboru a překreslí ho, když se změní data, která zobrazuje. Každý displej má entitu **Obrazovka** (select) a tlačítko **Překreslit obrazovku**; nové akce `set_screen`, `refresh_screen`, `reload_screens` a `find_transit_stop`. Přibalené obrazovky: `door`, `going_out`, `mini_weather`, `mini_departures`, `mini_sensors`, `test_pattern` (2,9") a `weather`, `departures` (7,5"). Vlastní obrazovky patří do `/config/dratek_screens/`. Viz `docs/SCREENS.md`.
+- Akce **`dratek_eink.show_image`**: pošle obrázek (soubor, URL, kamera nebo base64) na displej, přizpůsobí ho a rozptýlí do barev displeje.
+- Lokální simulátor displeje v `devtools/` (stejný kód jako v Home Assistantu).
 - Nový řádkový blok **`weatherChart`** (Graf počasí) pro Script Template i Designer: teplotní křivka, popisky hodin a teplot přímo v grafu (např. „22h 15°“), tečkované svislé čáry u popisků a volitelný pás srážek pod křivkou (žlutý na čtyřbarevných displejích, šrafovaný na tříbarevných). Vlastnosti: `values`, `labels`, `rain`, `color` (výchozí `red`), `caption`. Popisek, který se nevejde, se vynechá – nikdy se neořízne ani nepřekryje sousední.
 - Backend má shodný port bloku (`svg_blocks.block_weather_chart` / `render_weather_chart`), testy hlídají, že dává stejné SVG jako panel.
 - Ukázka `examples/weather-minimal.script.js`: velká aktuální teplota a 24hodinový graf počasí (na širokém displeji vpravo, na úzkém pod teplotou).
