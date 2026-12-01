@@ -137,7 +137,8 @@ The redraws are paced like this:
 - **Debounce:** several changes within 5 s become one redraw.
 - **Minimum gap** (default 600 s): the panel is never rewritten more often than
   this. A change during the gap is drawn when the gap ends, not dropped. The gap
-  carries over a restart.
+  carries over a restart. Setting the screen or its options (`set_screen` or the
+  select entity) and pressing Redraw don't wait for the gap.
 - **Identical pictures are not sent.** If a temperature changes from 4.2° to
   4.3° but the screen rounds both to 4°, the display isn't touched. This also
   carries over a restart.

@@ -2,6 +2,12 @@
 
 Všechny významné změny a historie verzí v projektu DRATEK eInk.
 
+## [1.0.3-matej.4] - 2026-12-01
+
+### Opraveno
+
+- `set_screen` a výběr v entitě **Obrazovka** se na displeji projeví hned. Dřív čekaly na konec minimálního odstupu mezi zápisy (výchozí 600 s), takže druhá změna nastavení se objevila až po deseti minutách. Stejný obrázek se ale dál znovu neposílá a po restartu se odstup dodržuje.
+
 ## [1.0.3-matej.3] - 2026-12-01
 
 ### Opraveno

@@ -237,7 +237,7 @@ class ScreenManager:
         if min_refresh_seconds is not None:
             cfg["min_refresh_seconds"] = max(MIN_GAP_FLOOR_SECONDS, int(min_refresh_seconds))
         self._save()
-        self._apply(address)
+        self._apply(address, skip_gap=True)  # you asked for it: draw now, not after the gap
 
     async def async_refresh(self, address: str, *, force: bool = True) -> None:
         runner = self.runners.get(address.strip().upper())
@@ -246,14 +246,14 @@ class ScreenManager:
         runner.request(force=force)
 
     @callback
-    def _apply(self, address: str) -> None:
+    def _apply(self, address: str, *, skip_gap: bool = False) -> None:
         runner = self.runners.pop(address, None)
         if runner:
             runner.stop()
         if self._started and self.displays.get(address, {}).get("screen"):
             runner = DisplayRunner(self, address)
             self.runners[address] = runner
-            runner.start()
+            runner.start(skip_gap=skip_gap)
         async_dispatcher_send(self.hass, SCREEN_STATUS_SIGNAL, address)
 
     @callback
@@ -349,11 +349,11 @@ class DisplayRunner:
         return self.hass.loop.time()
 
     @callback
-    def start(self) -> None:
+    def start(self, *, skip_gap: bool = False) -> None:
         last_sent_at = self.manager.displays[self.address].get("last_sent_at")
         if last_sent_at:  # the minimum gap survives a restart
             self.policy.last_send_at = self._now() - max(0.0, time.time() - float(last_sent_at))
-        self.policy.start(self._now())
+        self.policy.start(self._now(), skip_gap=skip_gap)
         self._arm()
 
     @callback

@@ -304,6 +304,31 @@ class ScreenRuntimeTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertTrue(calls[1]["force"])
 
+    def test_set_screen_sends_now_without_waiting_for_the_gap(self):
+        async def scenario(hass, manager):
+            await manager.async_set_screen(ADDRESS, "mini_weather")  # default 600 s gap
+            await self.settle()
+            hass.set_state("weather.home", "sunny", {"temperature": 20})
+            await manager.async_set_screen(ADDRESS, "mini_weather", options={"weather": "weather.home"})
+            await self.settle()
+            return sent
+
+        calls = self.run_async(scenario)
+        self.assertEqual(len(calls), 2)
+        # Only the gap is skipped: an unchanged picture is still not re-sent.
+        self.assertFalse(calls[1]["force"])
+
+    def test_restart_still_waits_for_the_gap(self):
+        async def scenario(hass, manager):
+            await manager.async_set_screen(ADDRESS, "mini_weather")
+            await self.settle()
+            manager.async_stop()
+            manager.async_start()  # what a Home Assistant restart does
+            await self.settle()
+            return sent
+
+        self.assertEqual(len(self.run_async(scenario)), 1)
+
     def test_options_validated_merged_and_used(self):
         async def scenario(hass, manager):
             with self.assertRaisesRegex(ValueError, "accepts: weather"):

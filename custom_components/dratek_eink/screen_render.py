@@ -231,7 +231,9 @@ class UpdatePolicy:
     * a watched entity changed -> redraw ``debounce`` seconds later (bursts coalesce);
     * every ``interval`` seconds if the screen asks for it;
     * never write the panel twice within ``min_gap`` - postpone, never drop;
-    * ``force`` (a manual refresh) skips the gap.
+    * ``force`` (a manual refresh) skips the gap;
+    * ``skip_gap`` (you just set the screen or its options) skips the gap only,
+      so an unchanged picture is still not re-sent.
     """
 
     debounce: float = 5.0
@@ -241,17 +243,21 @@ class UpdatePolicy:
     due_at: float | None = None
     reason: str = ""
     forced: bool = False
+    skip_gap: bool = False
     next_tick: float | None = None
 
-    def start(self, now: float) -> None:
-        self.request(now, "startup", immediate=True)
+    def start(self, now: float, *, skip_gap: bool = False) -> None:
+        self.request(now, "screen set" if skip_gap else "startup", immediate=True, skip_gap=skip_gap)
         self.next_tick = now + self.interval if self.interval else None
 
-    def request(self, now: float, reason: str, *, immediate: bool = False, force: bool = False) -> None:
+    def request(
+        self, now: float, reason: str, *, immediate: bool = False, force: bool = False, skip_gap: bool = False
+    ) -> None:
         when = now if immediate or force else now + self.debounce
         if self.due_at is None or when < self.due_at:
             self.due_at, self.reason = when, reason
         self.forced = self.forced or force
+        self.skip_gap = self.skip_gap or skip_gap
 
     def on_change(self, now: float, entity_id: str) -> None:
         self.request(now, f"{entity_id} changed")
@@ -268,12 +274,12 @@ class UpdatePolicy:
             self.request(now, "interval", immediate=True)
         if self.due_at is None or now < self.due_at:
             return None
-        if not self.forced and self.last_send_at is not None and now < self.last_send_at + self.min_gap:
+        if not (self.forced or self.skip_gap) and self.last_send_at is not None and now < self.last_send_at + self.min_gap:
             self.due_at = self.last_send_at + self.min_gap
             return "defer"
         return "render"
 
     def done(self, now: float, *, sent: bool) -> None:
-        self.due_at, self.reason, self.forced = None, "", False
+        self.due_at, self.reason, self.forced, self.skip_gap = None, "", False, False
         if sent:
             self.last_send_at = now
