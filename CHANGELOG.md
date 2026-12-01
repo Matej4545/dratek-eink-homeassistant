@@ -2,6 +2,12 @@
 
 Všechny významné změny a historie verzí v projektu DRATEK eInk.
 
+## [1.0.3-matej.3] - 2026-12-01
+
+### Opraveno
+
+- Kamera náhledu displeje, senzory a senzor připojení zpracovávají aktualizace displeje ve smyčce událostí Home Assistantu. Dřív běžely ve vlákně a kamera při každé aktualizaci zapsala do logu chybu `Exception in _add_or_refresh`.
+
 ## [1.0.3-matej.2] - 2026-12-01
 
 ### Přidáno
