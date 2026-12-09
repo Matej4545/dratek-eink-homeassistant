@@ -2,6 +2,21 @@
 
 Všechny významné změny a historie verzí v projektu DRATEK eInk.
 
+## [1.0.3-matej.5] - 2026-12-09
+
+### Změněno
+
+- Obrazovka `door` bere odjezdy z otevřených dat KORDIS JMK (data DPMB, Brno a JMK) místo Transitous. Nastavuje se výchozí zastávka `stop` a zastávka, kam jedete, `to` (např. Hrnčířská → Moravské náměstí). Zobrazí se každá linka, která tam opravdu jede, bez výčtu konečných. Volby `stop_id`, `destinations` a `exclude` obrazovka `door` už nepoužívá.
+- Živé zpoždění: červený čas s „+N“ je tramvaj, která jede N minut pozdě (čas už zpoždění zahrnuje), tučný čas jede včas, slabý čas je jen podle jízdního řádu. Výluky na zobrazených linkách se ukážou v červeném pruhu dole.
+
+### Přidáno
+
+- `set_screen` umí `refresh_windows`: v zadaném čase dne se displej překresluje častěji, např. `[{from: "07:00", to: "08:30", seconds: 300}]` = 7:00–8:30 každých 5 minut, jinak podle obrazovky (u `door` 10 minut). Uvnitř okna se na tuto hodnotu sníží i minimální odstup mezi zápisy.
+
+### Opraveno
+
+- Když se odjezdy nepodaří načíst, obrazovka ukáže důvod místo prázdné „–“. Tramvaje dřív zmizely bez vysvětlení, protože Transitous s novým jízdním řádem změnil ID zastávky (`…U1166N2853` → `…N2857`). Obrazovka `door` proto ID zastávek neukládá.
+
 ## [1.0.3-matej.4] - 2026-12-01
 
 ### Opraveno

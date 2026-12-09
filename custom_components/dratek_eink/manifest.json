@@ -31,7 +31,7 @@
     "resvg-py>=0.3.4",
     "numpy"
   ],
-  "version": "1.0.3-matej.4",
+  "version": "1.0.3-matej.5",
   "zeroconf": [
     "_dratek-eink-gateway._tcp.local."
   ]

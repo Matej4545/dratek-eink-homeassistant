@@ -41,6 +41,7 @@ from .screen_render import (
     UpdatePolicy,
     check_options,
     is_compatible,
+    parse_refresh_windows,
     render_screen,
     resolve_options,
     scan_screens,
@@ -58,8 +59,12 @@ DEBOUNCE_SECONDS = 5.0
 DEFAULT_MIN_GAP_SECONDS = 600
 MIN_GAP_FLOOR_SECONDS = 30
 RETRY_AFTER_FAILED_SEND_SECONDS = 300
-DATA_TTL_SECONDS = {"forecast": 15 * 60, "transit": 60, "history": 5 * 60, "calendar": 10 * 60}
-EMPTY_DATA = {"forecast": [], "history": [], "calendar": [], "transit": {"stop_name": "", "departures": []}}
+DATA_TTL_SECONDS = {"forecast": 15 * 60, "transit": 60, "idsjmk": 60, "history": 5 * 60, "calendar": 10 * 60}
+EMPTY_DATA = {
+    "forecast": [], "history": [], "calendar": [],
+    "transit": {"stop_name": "", "departures": []},
+    "idsjmk": {"stop_name": "", "via_name": "", "departures": [], "alerts": []},
+}
 
 
 def get_screen_manager(hass: HomeAssistant) -> "ScreenManager | None":
@@ -91,6 +96,9 @@ class _HaSource:
 
     def transit(self, stop_id: str, limit: int):
         return self._data.get(("transit", stop_id, int(limit)))
+
+    def idsjmk(self, stop: str, via: str, limit: int):
+        return self._data.get(("idsjmk", stop, via, int(limit)))
 
     def calendar(self, entity_id: str, hours: float):
         return self._data.get(("calendar", entity_id, float(hours)))
@@ -188,6 +196,7 @@ class ScreenManager:
             "screen_title": info.title if info else None,
             "options": resolve_options(info, cfg.get("options", {}).get(screen_id)) if info else {},
             "min_refresh_seconds": int(cfg.get("min_refresh_seconds", DEFAULT_MIN_GAP_SECONDS)),
+            "refresh_windows": list(cfg.get("refresh_windows") or []),
             "available_screens": {
                 i: s.title for i, s in self.screens.items() if not s.error and is_compatible(s, self.sdk_type_for(address))
             },
@@ -205,9 +214,12 @@ class ScreenManager:
         options: dict[str, Any] | None = None,
         reset_options: bool = False,
         min_refresh_seconds: int | None = None,
+        refresh_windows: list[dict[str, Any]] | None = None,
     ) -> None:
         """Assign a screen (or "off"). Raises ValueError with a user-facing message."""
         address = address.strip().upper()
+        if refresh_windows is not None:
+            parse_refresh_windows(refresh_windows)  # validate before changing anything
         cfg = self.displays.setdefault(address, {"screen": None, "options": {}})
         cfg.setdefault("options", {})
         if not screen_id or screen_id == OFF:
@@ -236,6 +248,14 @@ class ScreenManager:
                 cfg["sdk_type"] = sdk_type
         if min_refresh_seconds is not None:
             cfg["min_refresh_seconds"] = max(MIN_GAP_FLOOR_SECONDS, int(min_refresh_seconds))
+        if refresh_windows is not None:
+            if refresh_windows:
+                cfg["refresh_windows"] = [
+                    {"from": str(w["from"]), "to": str(w["to"]), "seconds": int(float(w["seconds"]))}
+                    for w in refresh_windows
+                ]
+            else:
+                cfg.pop("refresh_windows", None)
         self._save()
         self._apply(address, skip_gap=True)  # you asked for it: draw now, not after the gap
 
@@ -272,6 +292,7 @@ class ScreenManager:
             stale = cached is None or now - cached[0] > DATA_TTL_SECONDS.get(kind, 300)
             if kind in ("forecast", "calendar") and key[1] in refetch_entities:
                 stale = True  # the weather / calendar entity changed: its data probably did too
+            error = ""
             if stale:
                 try:
                     value = await self._async_fetch_one(key)
@@ -279,7 +300,12 @@ class ScreenManager:
                     cached = self._cache[key]
                 except Exception as exc:  # keep the last good value; never fail a render on this
                     _LOGGER.warning("Fetching %s for a screen failed: %s", key, exc)
-            data[key] = cached[1] if cached else EMPTY_DATA.get(kind)
+                    error = str(exc) or type(exc).__name__
+            value = cached[1] if cached else EMPTY_DATA.get(kind)
+            if error and isinstance(value, dict):
+                # A board that failed to load must not look like "no departures".
+                value = {**value, "error": error}
+            data[key] = value
         return data
 
     async def _async_fetch_one(self, key: tuple) -> Any:
@@ -302,6 +328,10 @@ class ScreenManager:
             from .transit import async_get_departures
 
             return await async_get_departures(self.hass, key[1], key[2])
+        if kind == "idsjmk":
+            from .idsjmk import async_get_board
+
+            return await async_get_board(self.hass, key[1], key[2], key[3])
         if kind == "history":
             _, entity_id, hours = key
             from homeassistant.components.recorder import get_instance, history
@@ -321,6 +351,14 @@ class ScreenManager:
         raise ValueError(f"Unknown data request {key!r}")
 
 
+def _stored_windows(windows: Any) -> tuple[tuple[int, int, float], ...]:
+    try:
+        return parse_refresh_windows(windows)
+    except ValueError as exc:  # hand-edited storage: run without windows rather than not at all
+        _LOGGER.warning("Ignoring stored refresh windows: %s", exc)
+        return ()
+
+
 class DisplayRunner:
     """Keeps one display's screen current."""
 
@@ -335,6 +373,8 @@ class DisplayRunner:
             debounce=DEBOUNCE_SECONDS,
             min_gap=float(cfg.get("min_refresh_seconds", DEFAULT_MIN_GAP_SECONDS)),
             interval=info.interval if info else None,
+            windows=_stored_windows(cfg.get("refresh_windows")),
+            wall_clock=dt_util.now,
         )
         self.status: dict[str, Any] = {"result": "starting", "error": ""}
         self._lock = asyncio.Lock()

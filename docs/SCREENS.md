@@ -18,7 +18,7 @@ Bundled screens:
 
 | Screen id | Panel | Options (defaults) |
 |---|---|---|
-| `door` | 2.9" 296×128 | Front door: a narrow column of the next trams (line + time, filtered), and the rest for weather: temperature now / feels-like / max / min in °C, and a chart of the next hours with temperature (°C axis) and precipitation (mm/h axis, or % chance), plus when it rains and how much. Red band for open windows/doors. `stop_id`, `destinations`, `exclude`, `lines`, `min_minutes: 5`, `title`, `weather`, `hours: 12`, `alerts` |
+| `door` | 2.9" 296×128 | Front door: a narrow column of the next trams from your stop towards a stop you are going to (Brno / IDS JMK, KORDIS data with live delays), and the rest for weather: temperature now / feels-like / max / min in °C, and a chart of the next hours with temperature (°C axis) and precipitation (mm/h axis, or % chance), plus when it rains and how much. Red band for closures on those lines and open windows/doors. `stop`, `to`, `lines`, `min_minutes: 5`, `title`, `weather`, `hours: 12`, `alerts` |
 | `going_out` | 2.9" 296×128 | What to wear, umbrella, slippery/storm/wind/UV warnings, the next hours as a chart, when it gets dark, the next calendar events, red band for `alerts`. `weather`, `hours: 12`, `calendar`, `sun: sun.sun`, `alerts` |
 | `mini_weather` | 2.9" 296×128 | `weather: weather.forecast_home` |
 | `mini_departures` | 2.9" 296×128 | `stop_id`, `title` (stop name), `limit: 4`, plus the same `destinations` / `exclude` / `lines` / `min_minutes` filters as `door` |
@@ -44,6 +44,25 @@ Options are stored per display and per screen, so switching between screens
 keeps each screen's settings. `reset_options: true` restores the defaults, and
 `min_refresh_seconds` changes the minimum gap between panel writes (default 600).
 
+`refresh_windows` redraws more often at set times of day, for example every
+5 minutes while you're getting ready to leave:
+
+```yaml
+action: dratek_eink.set_screen
+data:
+  address: "FF:FF:94:20:10:78"
+  screen: door
+  refresh_windows:
+    - {from: "07:00", to: "08:30", seconds: 300}
+```
+
+Inside a window the display redraws every `seconds` and the minimum gap drops
+to match. The first redraw happens when the window opens. Outside it, the
+screen's own interval applies (10 minutes for `door`). The windows apply every
+day, and a window can run past midnight. Omit `refresh_windows` to keep the
+current ones, or pass `[]` to remove them. Each write uses coin-cell battery,
+but a frame identical to the last one isn't sent again.
+
 ### Departures: find your stop
 
 ```yaml
@@ -68,11 +87,17 @@ as the panel's departures template. The 2.9" screen shows departure **times**,
 with live times in red, rather than countdowns. A countdown would mean
 rewriting a coin-cell label every minute.
 
-### Your tram stop, only your direction
+### Your tram stop, only trams that take you there (Brno / IDS JMK)
 
-`destinations` keeps only the trams going towards these end stops. Part of the
-name is enough, and diacritics and case don't matter. `min_minutes` (default 5)
-hides trams leaving in less than that many minutes, which you would not catch.
+The `door` screen reads KORDIS JMK's open data (it publishes DPMB's): the
+timetable (GTFS, downloaded once and re-checked every 6 hours), every
+vehicle's live delay, and planned closures. `stop` is where you board and `to`
+is where you are going: any stop the tram calls at later, not its end stop.
+Every line and short-turn that gets you there is shown, and nothing heading the
+other way. Stops go by name (diacritics optional) or by stop number. The
+board doesn't use the stop ids from `find_transit_stop`: those change with
+every timetable export. `min_minutes` (default 5) hides trams leaving in less
+than that many minutes, which you would not catch.
 
 ```yaml
 action: dratek_eink.set_screen
@@ -80,18 +105,23 @@ data:
   address: "FF:FF:94:20:10:78"
   screen: door
   options:
-    stop_id: "<id from find_transit_stop>"
-    destinations: ["Lehovec", "Starý Hloubětín"]   # or "Lehovec, Starý Hloubětín"
-    lines: ["3", "8"]                              # optional
+    stop: Hrnčířská
+    to: Moravské náměstí
+    lines: ["1", "6"]                              # optional
     min_minutes: 5
     weather: weather.forecast_home
     alerts: ["binary_sensor.balcony_door", "binary_sensor.bedroom_window", "light.hallway"]
 ```
 
-Times are clock times. A red time is a live (real-time) departure; a black time
-comes from the timetable. The `alerts` entities appear in a red band only while
-they are on, open or unlocked. That's useful for a window left open, a light
-left on, or a door left unlocked.
+Times are clock times:
+
+- **Bold:** the tram is running and on time.
+- **Red with "+N":** it is running N minutes late. The time shown already includes the delay.
+- **Light:** timetable only. The tram hasn't set off yet, so there is no live data for it.
+
+Closures on the lines shown, and the `alerts` entities while they are on, open
+or unlocked, appear in a red band at the bottom. If the board can't be loaded
+(an unknown stop, say), the column shows the reason instead of an empty "–".
 
 `going_out` takes `calendar: calendar.family` and shows the next timed event,
 then all-day reminders, next to the time it gets dark.
@@ -172,7 +202,8 @@ def render(ctx):
 The `ctx` object provides:
 
 - **Data:** `state`, `attr`, `num`, `entity`, `forecast(entity, "hourly"|"daily")`,
-  `history(entity, hours)`, `transit(stop_id, limit)`, `calendar(entity, hours)`,
+  `history(entity, hours)`, `transit(stop_id, limit)`, `idsjmk(stop, to, limit)` (Brno,
+  live delays), `calendar(entity, hours)`,
   `dt(timestamp)`, and `now` (in HA's time zone).
 - **Helpers in `dratek_screen`:** `filter_departures`, `day_outlook` (highs and
   lows, rain windows), `describe_rain`, `clothing_advice`, `active_alerts`,

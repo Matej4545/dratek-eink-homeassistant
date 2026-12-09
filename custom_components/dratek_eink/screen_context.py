@@ -40,6 +40,7 @@ class Source(Protocol):
     def forecast(self, entity_id: str, kind: str) -> list[dict[str, Any]] | None: ...
     def history(self, entity_id: str, hours: float, now: datetime) -> list[tuple[datetime, float]] | None: ...
     def transit(self, stop_id: str, limit: int) -> dict[str, Any] | None: ...
+    def idsjmk(self, stop: str, via: str, limit: int) -> dict[str, Any] | None: ...
     def calendar(self, entity_id: str, hours: float) -> list[dict[str, Any]] | None: ...
 
 
@@ -181,6 +182,19 @@ class RenderContext:
         limit = int(limit)
         empty = {"stop_name": "", "departures": []}
         return dict(self._ask(("transit", str(stop_id), limit), self.source.transit(str(stop_id), limit), empty))
+
+    def idsjmk(self, stop: str, via: str, limit: int = 6) -> dict[str, Any]:
+        """Brno / IDS JMK departures from `stop` that also call at `via` later (idsjmk.py, KORDIS).
+
+        Stops by name (diacritics optional) or stop number. Each departure has
+        line, destination, departure (expected HH:MM), scheduled, minutes,
+        delay (whole minutes, None = no live data yet) and realtime. The board
+        also has alerts (closures on those lines), realtime_error and, when the
+        last fetch failed, error.
+        """
+        stop, via, limit = str(stop).strip(), str(via).strip(), int(limit)
+        empty = {"stop_name": "", "via_name": "", "departures": [], "alerts": []}
+        return dict(self._ask(("idsjmk", stop, via, limit), self.source.idsjmk(stop, via, limit), empty))
 
     def calendar(self, entity_id: str, hours: float = 24) -> list[dict[str, Any]]:
         """Upcoming events (calendar.get_events): [{summary, start, end, location}], soonest first.

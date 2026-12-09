@@ -224,12 +224,45 @@ def render_screen(
 # ----------------------------------------------------------------- policy
 
 
+def parse_refresh_windows(windows: Any) -> tuple[tuple[int, int, float], ...]:
+    """[{from: "07:00", to: "08:30", seconds: 300}] -> ((25200, 30600, 300.0),).
+
+    Raises ValueError with a user-facing message. A window whose ``to`` is
+    earlier than ``from`` runs past midnight.
+    """
+    def clock(value: Any, field_name: str) -> int:
+        try:
+            hours, minutes = (int(part) for part in str(value).strip().split(":")[:2])
+            if not (0 <= hours <= 24 and 0 <= minutes < 60) or hours * 60 + minutes > 24 * 60:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise ValueError(f"Refresh window {field_name} must be a time like 07:00, not {value!r}.") from None
+        return hours * 3600 + minutes * 60
+
+    parsed = []
+    for window in windows or ():
+        if not isinstance(window, dict):
+            raise ValueError("Each refresh window needs from, to and seconds.")
+        start, end = clock(window.get("from"), "from"), clock(window.get("to"), "to")
+        try:
+            seconds = float(window.get("seconds"))
+        except (TypeError, ValueError):
+            raise ValueError("Each refresh window needs seconds, e.g. 300.") from None
+        if seconds < 30 or start == end:
+            raise ValueError("A refresh window needs seconds of at least 30 and a from different from to.")
+        parsed.append((start, end, seconds))
+    return tuple(parsed)
+
+
 @dataclass
 class UpdatePolicy:
     """When to redraw. Driven by events and a clock (seconds, any monotonic base).
 
     * a watched entity changed -> redraw ``debounce`` seconds later (bursts coalesce);
     * every ``interval`` seconds if the screen asks for it;
+    * inside a refresh window (``windows``: (start, end, seconds) in seconds
+      after local midnight, read from ``wall_clock``) every ``seconds`` instead,
+      with the minimum gap lowered to match, and a redraw as each window opens;
     * never write the panel twice within ``min_gap`` - postpone, never drop;
     * ``force`` (a manual refresh) skips the gap;
     * ``skip_gap`` (you just set the screen or its options) skips the gap only,
@@ -245,10 +278,46 @@ class UpdatePolicy:
     forced: bool = False
     skip_gap: bool = False
     next_tick: float | None = None
+    windows: tuple[tuple[int, int, float], ...] = ()
+    wall_clock: Any = None  # () -> local datetime; needed only with windows
+
+    def _seconds_of_day(self) -> float | None:
+        if not self.windows or self.wall_clock is None:
+            return None
+        wall = self.wall_clock()
+        return wall.hour * 3600 + wall.minute * 60 + wall.second + wall.microsecond / 1e6
+
+    def _window(self, second: float | None) -> float | None:
+        """The open window's interval at `second` of the day, if any."""
+        if second is None:
+            return None
+        for start, end, seconds in self.windows:
+            inside = start <= second < end if start < end else (second >= start or second < end)
+            if inside:
+                return seconds
+        return None
+
+    def current_interval(self) -> float | None:
+        return self._window(self._seconds_of_day()) or self.interval
+
+    def current_gap(self) -> float:
+        window = self._window(self._seconds_of_day())
+        return min(self.min_gap, window) if window else self.min_gap
+
+    def _next_tick(self, now: float) -> float | None:
+        second = self._seconds_of_day()
+        interval = self._window(second) or self.interval
+        tick = now + interval if interval else None
+        if second is not None:
+            for start, _end, _seconds in self.windows:  # wake as the next window opens
+                until = (start - second) % 86400
+                if until > 0.5 and (tick is None or now + until < tick):
+                    tick = now + until
+        return tick
 
     def start(self, now: float, *, skip_gap: bool = False) -> None:
         self.request(now, "screen set" if skip_gap else "startup", immediate=True, skip_gap=skip_gap)
-        self.next_tick = now + self.interval if self.interval else None
+        self.next_tick = self._next_tick(now)
 
     def request(
         self, now: float, reason: str, *, immediate: bool = False, force: bool = False, skip_gap: bool = False
@@ -269,13 +338,13 @@ class UpdatePolicy:
     def decide(self, now: float) -> str | None:
         """None (nothing yet), "defer" (moved due_at to the gap's end) or "render"."""
         if self.next_tick is not None and now >= self.next_tick:
-            while self.next_tick <= now:
-                self.next_tick += self.interval  # type: ignore[operator]
+            self.next_tick = self._next_tick(now)
             self.request(now, "interval", immediate=True)
         if self.due_at is None or now < self.due_at:
             return None
-        if not (self.forced or self.skip_gap) and self.last_send_at is not None and now < self.last_send_at + self.min_gap:
-            self.due_at = self.last_send_at + self.min_gap
+        gap = self.current_gap()
+        if not (self.forced or self.skip_gap) and self.last_send_at is not None and now < self.last_send_at + gap:
+            self.due_at = self.last_send_at + gap
             return "defer"
         return "render"
 

@@ -345,6 +345,7 @@ SET_SCREEN_SCHEMA = vol.Schema(
         vol.Optional("options"): dict,
         vol.Optional("reset_options", default=False): cv.boolean,
         vol.Optional("min_refresh_seconds"): vol.All(vol.Coerce(int), vol.Range(min=30, max=86400)),
+        vol.Optional("refresh_windows"): vol.All(cv.ensure_list, [dict]),
     }
 )
 REFRESH_SCREEN_SCHEMA = vol.Schema(
@@ -374,6 +375,7 @@ def _register_screen_services(hass: HomeAssistant) -> None:
                 options=call.data.get("options"),
                 reset_options=call.data["reset_options"],
                 min_refresh_seconds=call.data.get("min_refresh_seconds"),
+                refresh_windows=call.data.get("refresh_windows"),
             )
         except ValueError as exc:
             raise ServiceValidationError(str(exc)) from exc

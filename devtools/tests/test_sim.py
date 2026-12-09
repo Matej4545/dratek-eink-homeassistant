@@ -107,7 +107,7 @@ DEMO_OPTIONS = {
     "mini_departures": {"stop_id": "demo:avia-letnany"},
     "test_pattern": {},
     "mini_sensors": {"sensor_1": "sensor.indoor_temperature", "sensor_2": "sensor.indoor_humidity"},
-    "door": {"stop_id": "demo:palmovka", "destinations": "Lehovec, Starý Hloubětín", "min_minutes": 4,
+    "door": {"stop": "Hrnčířská", "to": "Moravské náměstí", "min_minutes": 4,
              "weather": "weather.home", "alerts": "binary_sensor.balcony_door"},
     "going_out": {"weather": "weather.home", "calendar": "calendar.family",
                   "alerts": "binary_sensor.bedroom_window"},

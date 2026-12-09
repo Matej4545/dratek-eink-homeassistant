@@ -18,6 +18,12 @@ State file format (YAML or JSON)::
       "stop-id":
         stop_name: Avia Letňany
         departures: [{line: "201", destination: Nádraží Holešovice, departure: "07:31", realtime: true}]
+    idsjmk:                              # Brno boards by "<stop> > <via>" (what idsjmk.py returns)
+      "Hrnčířská > Moravské náměstí":
+        stop_name: Hrnčířská
+        via_name: Moravské náměstí
+        departures: [{line: "1", destination: Ečerova, departure: "07:36", scheduled: "07:33", delay: 3, realtime: true}]
+        alerts: [{title: Výluka Česká, lines: ["1"], type: Výluka}]
 
 Live mode reads ``HA_URL`` and ``HA_TOKEN`` (a long-lived access token) from the
 environment or ``devtools/.env``. It only issues GET requests plus the
@@ -40,6 +46,7 @@ import yaml
 from .component import load
 
 _transit = load("transit")
+_idsjmk = load("idsjmk")
 
 
 def _normalise_entity(value: Any) -> dict[str, Any]:
@@ -69,6 +76,7 @@ class StateSource:
         self.forecasts: dict[str, dict[str, list]] = data.get("forecasts") or {}
         self.history_data: dict[str, list] = data.get("history") or {}
         self.transit_data: dict[str, dict] = data.get("transit") or {}
+        self.idsjmk_data: dict[str, dict] = data.get("idsjmk") or {}
         self.calendar_data: dict[str, list] = data.get("calendars") or {}
 
     def calendar(self, entity_id: str, hours: float) -> list[dict[str, Any]]:
@@ -122,6 +130,13 @@ class StateSource:
                 rows.append({**dep, "minutes": minutes})
         board["departures"] = rows[:limit]
         return board
+
+    def idsjmk(self, stop: str, via: str, limit: int, now: datetime | None = None) -> dict[str, Any]:
+        """A fixture board; minutes come from its clock times, like transit()."""
+        board = self.idsjmk_data.get(f"{stop} > {via}") or {"stop_name": "", "via_name": "", "departures": []}
+        clocked = StateSource({"transit": {"board": board}})
+        clocked.now = self.now
+        return {"alerts": [], **clocked.transit("board", limit, now)}
 
     def set(self, entity_id: str, value: Any) -> None:
         """Apply a change. A dict merges attributes; a scalar replaces the state."""
@@ -221,6 +236,21 @@ class LiveSource(StateSource):
         )
         with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310 - fixed public API
             return _transit.normalize_departures(json.loads(resp.read().decode()), limit=limit)
+
+    def idsjmk(self, stop: str, via: str, limit: int, now: datetime | None = None) -> dict[str, Any]:
+        """Live Brno board straight from KORDIS, computed by the integration's own idsjmk.py."""
+        import asyncio
+
+        import aiohttp
+
+        async def fetch() -> dict[str, Any]:
+            async with aiohttp.ClientSession() as session:
+                loop = asyncio.get_running_loop()
+                client = _idsjmk.Client(session, Path(__file__).resolve().parents[1] / "out" / "cache",
+                                        lambda fn, *args: loop.run_in_executor(None, fn, *args))
+                return await client.board(stop, via, limit)
+
+        return asyncio.run(fetch())
 
     def history(self, entity_id: str, hours: float, now: datetime) -> list[tuple[datetime, float]]:
         start, end = now - timedelta(hours=hours), now

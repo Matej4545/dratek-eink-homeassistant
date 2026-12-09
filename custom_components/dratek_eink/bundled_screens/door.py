@@ -1,9 +1,16 @@
 """Front door, 2.9" BWRY: next trams (line + time) in a narrow column, weather in the rest.
 
-Departures are filtered to what you actually take: ``destinations`` keeps only
-those directions (end stops; part of a name is enough, diacritics and case do
-not matter), ``lines`` only those lines, and ``min_minutes`` hides departures
-leaving in less than that many minutes. Times are clock times (red = live).
+Departures come from KORDIS JMK / DPMB (Brno and South Moravia, idsjmk.py):
+``stop`` is where you board and ``to`` is where you are going - any stop the
+tram calls at later, not its end stop - so every line and short-turn that gets
+you there is shown, and nothing heading the other way. Stops by name
+(diacritics optional) or stop number. ``lines`` narrows it further and
+``min_minutes`` hides departures leaving in less than that many minutes.
+
+Times are clock times. Bold = the tram is running and on time; red with "+N" =
+running N minutes late, the time already includes the delay; light = timetable
+only (the tram has not set off yet). Closures on those lines show in the red
+band at the bottom.
 
 Weather fills the rest, every number with its unit: the temperature now and
 feels-like in °C, the day's max/min, and a chart of the next ``hours`` hours -
@@ -24,55 +31,65 @@ TITLE = "Dveře: tramvaje + počasí (2,9\")"
 SDK_TYPE = 46
 INTERVAL = 600
 OPTIONS = {
-    "stop_id": "",
-    "title": "",
-    "destinations": "",   # e.g. ["Lehovec", "Starý Hloubětín"] - empty = all directions
-    "exclude": "",
-    "lines": "",          # e.g. ["8", "3"] - empty = all lines
+    "stop": "",           # where you board: "Hrnčířská" or its number, 1166
+    "to": "",             # where you are going, e.g. "Moravské náměstí" - any later stop, not the end stop
+    "title": "",          # header text; default: the stop's name
+    "lines": "",          # e.g. ["1", "6"] - empty = every line that goes there
     "min_minutes": 5,     # do not show departures leaving in less than this many minutes
     "weather": "weather.forecast_home",
     "hours": 12,
     "alerts": "",         # e.g. ["binary_sensor.balcony_door", "light.hallway"]
 }
 
-DEP_W = 70  # departures column width
+DEP_W = 86  # departures column width
 
 
 def render(ctx):
     img, d = ctx.canvas()
     W, H = ctx.size
+    board = _board(ctx)
     alerts = active_alerts(ctx, ctx.options["alerts"])
-    bottom = H - 18 if alerts else H
+    closures = [f"{'/'.join(a['lines'])}: {a['title']}" for a in board.get("alerts") or [] if a.get("title")]
+    bottom = H - 18 if alerts or closures else H
 
-    _departures(ctx, img, d, DEP_W, bottom)
+    _departures(ctx, img, d, board, DEP_W, bottom)
     d.line((DEP_W + 2, 2, DEP_W + 2, bottom - 3), fill=ctx.BLACK)
     _weather(ctx, img, d, DEP_W + 6, W - 1, bottom)
 
-    if alerts:
+    if alerts or closures:
         f = ctx.font
         d.rectangle((0, H - 17, W, H), fill=ctx.accent)
         ctx.paste_icon(img, "alert-circle-outline", (3, H - 15), 13, ctx.WHITE)
-        text = truncate(d, "Otevřeno: " + ", ".join(alerts), f(12, 700), W - 24)
+        parts = (["Otevřeno: " + ", ".join(alerts)] if alerts else []) + ["Výluka " + c for c in closures]
+        text = truncate(d, " · ".join(parts), f(12, 700), W - 24)
         d.text((20, H - 9), text, font=f(12, 700), fill=ctx.WHITE, anchor="lm")
     return img
 
 
-def _departures(ctx, img, d, width, bottom):
+def _board(ctx):
+    o = ctx.options
+    stop, to = str(o["stop"]).strip(), str(o["to"]).strip()
+    if not stop or not to:
+        return {"error": "Nastav stop a to"}
+    return ctx.idsjmk(stop, to, 12)
+
+
+def _departures(ctx, img, d, board, width, bottom):
     o, ink, f = ctx.options, ctx.BLACK, ctx.font
     d.rectangle((0, 0, width, 15), fill=ink)
     ctx.paste_icon(img, "tram", (1, 1), 13, ctx.WHITE)
-    stop_id = str(o["stop_id"]).strip()
-    if not stop_id:
-        d.text((16, 8), "stop_id?", font=f(10, 700), fill=ctx.WHITE, anchor="lm")
-        return
-    board = ctx.transit(stop_id, 12)
-    title = str(o["title"] or board.get("stop_name") or "")
+    title = str(o["title"] or board.get("stop_name") or o["stop"] or "")
     d.text((16, 8), truncate(d, title, f(10, 700), width - 17), font=f(10, 700), fill=ctx.WHITE, anchor="lm")
 
-    rows = filter_departures(board.get("departures"), destinations=o["destinations"], exclude=o["exclude"],
-                             lines=o["lines"], min_minutes=int(o["min_minutes"] or 0))
+    rows = filter_departures(board.get("departures"), lines=o["lines"], min_minutes=int(o["min_minutes"] or 0))
     if not rows:
-        d.text((width // 2, (16 + bottom) // 2), "–", font=f(16, 700), fill=ink, anchor="mm")
+        middle = (16 + bottom) // 2
+        if board.get("error"):  # a failed fetch must not look like "no trams"
+            ctx.paste_icon(img, "alert-circle-outline", (width // 2 - 9, middle - 22), 18, ctx.accent)
+            for i, chunk in enumerate(_wrap(d, str(board["error"]), f(10, 700), width - 2)[:3]):
+                d.text((width // 2, middle + i * 11), chunk, font=f(10, 700), fill=ink, anchor="mm")
+        else:
+            d.text((width // 2, middle), "–", font=f(16, 700), fill=ink, anchor="mm")
         return
     count = max(1, min(5, (bottom - 17) // 21))
     row_h = (bottom - 17) / count
@@ -82,8 +99,25 @@ def _departures(ctx, img, d, width, bottom):
         line_font = f(13, 800) if len(line) <= 2 else f(11, 800)
         d.rectangle((0, mid - 9, 23, mid + 8), fill=ink)
         d.text((12, mid), line, font=line_font, fill=ctx.WHITE, anchor="mm")
-        d.text((width, mid), str(dep.get("departure") or ""), font=f(16, 700),
-               fill=ctx.accent if dep.get("realtime") else ink, anchor="rm")
+        delay = dep.get("delay") if dep.get("realtime") else None
+        late = bool(delay and delay > 0)
+        weight = 700 if dep.get("realtime") else 400  # light: timetable only, not running yet
+        d.text((width, mid), str(dep.get("departure") or ""), font=f(16, weight),
+               fill=ctx.accent if late else ink, anchor="rm")
+        if late:
+            d.text((26, mid), f"+{delay}", font=f(11, 800), fill=ctx.accent, anchor="lm")
+
+
+def _wrap(d, text, font, width):
+    lines, current = [], ""
+    for word in text.split():
+        trial = f"{current} {word}".strip()
+        if current and d.textlength(trial, font=font) > width:
+            lines.append(current)
+            current = word
+        else:
+            current = trial
+    return lines + ([current] if current else [])
 
 
 def _weather(ctx, img, d, x0, x1, bottom):

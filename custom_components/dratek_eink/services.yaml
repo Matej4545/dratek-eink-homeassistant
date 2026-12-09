@@ -300,6 +300,17 @@ set_screen:
           max: 86400
           unit_of_measurement: s
           mode: box
+    refresh_windows:
+      name: Refresh windows
+      description: >-
+        Times of day to redraw more often, e.g. every 5 minutes before you leave:
+        [{"from": "07:00", "to": "08:30", "seconds": 300}]. Inside a window the minimum
+        refresh gap is lowered to match; outside it the screen's own interval applies.
+        An empty list removes them. Every write costs battery on coin-cell labels.
+      required: false
+      example: '[{"from": "07:00", "to": "08:30", "seconds": 300}]'
+      selector:
+        object:
 
 refresh_screen:
   name: Refresh screen
