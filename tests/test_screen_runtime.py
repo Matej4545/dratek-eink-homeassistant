@@ -343,6 +343,29 @@ class ScreenRuntimeTests(unittest.TestCase):
         self.assertEqual(FakeStore.disk[runtime.STORE_KEY]["displays"][ADDRESS]["options"],
                          {"mini_weather": {"weather": "weather.home"}})
 
+    def test_refresh_windows_are_validated_stored_and_cleared(self):
+        morning = [{"from": "07:00", "to": "08:30", "seconds": 300}]
+
+        async def scenario(hass, manager):
+            with self.assertRaisesRegex(ValueError, "time like 07:00"):
+                await manager.async_set_screen(ADDRESS, "mini_weather", refresh_windows=[{"from": "7", "to": "8",
+                                                                                          "seconds": 300}])
+            self.assertNotIn(ADDRESS, manager.displays)  # a refused call changes nothing
+            await manager.async_set_screen(ADDRESS, "mini_weather", refresh_windows=morning)
+            await self.settle()
+            stored = FakeStore.disk[runtime.STORE_KEY]["displays"][ADDRESS]["refresh_windows"]
+            windows = manager.runners[ADDRESS].policy.windows
+            await manager.async_set_screen(ADDRESS, "mini_weather")  # omitted: kept
+            kept = manager.status(ADDRESS)["refresh_windows"]
+            await manager.async_set_screen(ADDRESS, "mini_weather", refresh_windows=[])
+            return stored, windows, kept, manager.displays[ADDRESS].get("refresh_windows")
+
+        stored, windows, kept, cleared = self.run_async(scenario)
+        self.assertEqual(stored, morning)
+        self.assertEqual(windows, ((7 * 3600, 8 * 3600 + 1800, 300.0),))
+        self.assertEqual(kept, morning)
+        self.assertIsNone(cleared)
+
     def test_unknown_and_unfitting_screens_are_refused(self):
         async def scenario(hass, manager):
             with self.assertRaisesRegex(ValueError, "Unknown screen"):

@@ -44,6 +44,25 @@ Options are stored per display and per screen, so switching between screens
 keeps each screen's settings. `reset_options: true` restores the defaults, and
 `min_refresh_seconds` changes the minimum gap between panel writes (default 600).
 
+`refresh_windows` redraws more often at set times of day, for example every
+5 minutes while you're getting ready to leave:
+
+```yaml
+action: dratek_eink.set_screen
+data:
+  address: "FF:FF:94:20:10:78"
+  screen: door
+  refresh_windows:
+    - {from: "07:00", to: "08:30", seconds: 300}
+```
+
+Inside a window the display redraws every `seconds` and the minimum gap drops
+to match. The first redraw happens when the window opens. Outside it, the
+screen's own interval applies (10 minutes for `door`). The windows apply every
+day, and a window can run past midnight. Omit `refresh_windows` to keep the
+current ones, or pass `[]` to remove them. Each write uses coin-cell battery,
+but a frame identical to the last one isn't sent again.
+
 ### Departures: find your stop
 
 ```yaml
