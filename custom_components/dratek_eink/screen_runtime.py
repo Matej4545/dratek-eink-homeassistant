@@ -58,8 +58,12 @@ DEBOUNCE_SECONDS = 5.0
 DEFAULT_MIN_GAP_SECONDS = 600
 MIN_GAP_FLOOR_SECONDS = 30
 RETRY_AFTER_FAILED_SEND_SECONDS = 300
-DATA_TTL_SECONDS = {"forecast": 15 * 60, "transit": 60, "history": 5 * 60, "calendar": 10 * 60}
-EMPTY_DATA = {"forecast": [], "history": [], "calendar": [], "transit": {"stop_name": "", "departures": []}}
+DATA_TTL_SECONDS = {"forecast": 15 * 60, "transit": 60, "idsjmk": 60, "history": 5 * 60, "calendar": 10 * 60}
+EMPTY_DATA = {
+    "forecast": [], "history": [], "calendar": [],
+    "transit": {"stop_name": "", "departures": []},
+    "idsjmk": {"stop_name": "", "via_name": "", "departures": [], "alerts": []},
+}
 
 
 def get_screen_manager(hass: HomeAssistant) -> "ScreenManager | None":
@@ -91,6 +95,9 @@ class _HaSource:
 
     def transit(self, stop_id: str, limit: int):
         return self._data.get(("transit", stop_id, int(limit)))
+
+    def idsjmk(self, stop: str, via: str, limit: int):
+        return self._data.get(("idsjmk", stop, via, int(limit)))
 
     def calendar(self, entity_id: str, hours: float):
         return self._data.get(("calendar", entity_id, float(hours)))
@@ -272,6 +279,7 @@ class ScreenManager:
             stale = cached is None or now - cached[0] > DATA_TTL_SECONDS.get(kind, 300)
             if kind in ("forecast", "calendar") and key[1] in refetch_entities:
                 stale = True  # the weather / calendar entity changed: its data probably did too
+            error = ""
             if stale:
                 try:
                     value = await self._async_fetch_one(key)
@@ -279,7 +287,12 @@ class ScreenManager:
                     cached = self._cache[key]
                 except Exception as exc:  # keep the last good value; never fail a render on this
                     _LOGGER.warning("Fetching %s for a screen failed: %s", key, exc)
-            data[key] = cached[1] if cached else EMPTY_DATA.get(kind)
+                    error = str(exc) or type(exc).__name__
+            value = cached[1] if cached else EMPTY_DATA.get(kind)
+            if error and isinstance(value, dict):
+                # A board that failed to load must not look like "no departures".
+                value = {**value, "error": error}
+            data[key] = value
         return data
 
     async def _async_fetch_one(self, key: tuple) -> Any:
@@ -302,6 +315,10 @@ class ScreenManager:
             from .transit import async_get_departures
 
             return await async_get_departures(self.hass, key[1], key[2])
+        if kind == "idsjmk":
+            from .idsjmk import async_get_board
+
+            return await async_get_board(self.hass, key[1], key[2], key[3])
         if kind == "history":
             _, entity_id, hours = key
             from homeassistant.components.recorder import get_instance, history
