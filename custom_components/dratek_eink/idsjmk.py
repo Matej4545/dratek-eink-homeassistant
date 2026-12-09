@@ -123,6 +123,8 @@ class Trip:
     departure: int  # seconds after the service day's midnight, at the home stop
     platform: str
     after_home: frozenset[str]  # stop numbers the trip calls at after the home stop
+    origin: str = ""  # first stop's number: a vehicle waiting there has not started yet
+    origin_departure: int = 0  # seconds after the service day's midnight
 
 
 @dataclass
@@ -241,10 +243,11 @@ def build_index(source: str | Path | BinaryIO, home: str, via: str) -> PairIndex
                 if not any(n in via_numbers and alights for _s, n, _d, _b, alights in later):
                     continue
                 meta = trips_meta.get(trip_id)
-                linked = connections.get(trip_id)
-                if not meta or not linked:
+                if not meta:
                     return
                 route_name, kind = routes.get(meta[0], ("", 3))
+                # No api.txt entry costs only the live delay, never the departure.
+                linked = connections.get(trip_id) or (route_name, "")
                 found.append(Trip(
                     trip_id=trip_id,
                     line=linked[0] or route_name,
@@ -255,6 +258,8 @@ def build_index(source: str | Path | BinaryIO, home: str, via: str) -> PairIndex
                     departure=departure,
                     platform=platforms.get(stop_id, ""),
                     after_home=frozenset(n for _s, n, _d, _b, _a in later),
+                    origin=calls[0][1],
+                    origin_departure=calls[0][2] if calls[0][2] is not None else departure,
                 ))
                 return
 
@@ -370,9 +375,12 @@ def build_board(index: PairIndex, now: datetime, vehicles: dict[tuple[str, str],
                 continue
             if not index.calendar.runs(trip.service_id, day):
                 continue
-            vehicle = vehicles.get((trip.line, trip.connection))
+            vehicle = vehicles.get((trip.line, trip.connection)) if trip.connection else None
             if vehicle and abs(scheduled - now) > REALTIME_WINDOW:
                 vehicle = None
+            if (vehicle and vehicle["last_stop"] == trip.origin
+                    and now < midnight + timedelta(seconds=trip.origin_departure)):
+                vehicle = None  # still waiting at its first stop: its "0 min" is not live yet
             if vehicle and vehicle["last_stop"] in trip.after_home and vehicle["last_stop"] not in index.home_numbers:
                 continue  # already past our stop
             delay = vehicle["delay"] if vehicle else None

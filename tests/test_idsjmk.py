@@ -153,6 +153,28 @@ class IdsJmkTest(unittest.TestCase):
         rows = idsjmk.build_board(self.index, WEDNESDAY.replace(minute=7), vehicles, 6)["departures"]
         self.assertNotIn("08:10", [r["scheduled"] for r in rows])
 
+    def test_a_tram_waiting_at_its_first_stop_is_not_live_yet(self) -> None:
+        early = WEDNESDAY.replace(hour=7, minute=55)  # trip 101 leaves Řečkovice (1553) at 7:58
+        waiting = idsjmk.normalize_vehicles([vehicle("1", 1001, 0.0, "1553")])
+        row = idsjmk.build_board(self.index, early, waiting, 6)["departures"][0]
+        self.assertFalse(row["realtime"])
+        self.assertIsNone(row["delay"])
+        late_start = idsjmk.build_board(self.index, early.replace(minute=59), waiting, 6)["departures"][0]
+        self.assertTrue(late_start["realtime"])  # past its start time, still there: that is live news
+
+    def test_a_trip_missing_from_api_txt_still_departs(self) -> None:
+        global API
+        saved = API
+        API = API.replace("Linka/CVlaku = trip_id: 1/1001 = 101\n", "")
+        try:
+            index = idsjmk.build_index(gtfs(), "Hrnčířská", "Moravské náměstí")
+        finally:
+            API = saved
+        self.assertIn("101", [t.trip_id for t in index.trips])
+        vehicles = idsjmk.normalize_vehicles([vehicle("1", 1001, 3.0, "1553")])
+        row = idsjmk.build_board(index, WEDNESDAY, vehicles, 6)["departures"][0]
+        self.assertEqual((row["line"], row["departure"], row["realtime"]), ("1", "08:10", False))
+
     def test_inactive_vehicles_and_stale_reports_are_ignored(self) -> None:
         vehicles = idsjmk.normalize_vehicles([
             vehicle("1", 1001, 9.0, "1553", inactive="true"),
