@@ -12,8 +12,13 @@ running N minutes late, the time already includes the delay; light = timetable
 only (the tram has not set off yet). Closures on those lines show in the red
 band at the bottom.
 
-Weather fills the rest, every number with its unit: the temperature now and
-feels-like in °C, the day's max/min, and a chart of the next ``hours`` hours -
+Weather fills the rest, every number with its unit. With ``observed`` on
+(the default), the temperature, feels-like (wind chill) and wind are measured
+at Hvězdárna Brno, and "raining now" comes from the ČHMÚ station
+``rain_station`` (default Brno-Žabovřesky; its data lag up to ~1 h, so the line
+says when it was measured). A reading too old to trust falls back to the
+``weather`` entity. The forecast still gives the day's max/min and a chart of
+the next ``hours`` hours -
 red temperature line (°C, left axis) over yellow precipitation bars (mm per
 hour, right axis; % chance if the forecast has no amounts) - and a summary of
 when it rains and how much. ``alerts`` entities (windows, doors, lights) show
@@ -37,6 +42,8 @@ OPTIONS = {
     "lines": "",          # e.g. ["1", "6"] - empty = every line that goes there
     "min_minutes": 5,     # do not show departures leaving in less than this many minutes
     "weather": "weather.forecast_home",
+    "observed": True,     # measured temperature/wind (Hvězdárna Brno) and rain (ČHMÚ) instead of the forecast's
+    "rain_station": "0-203-0-11721",  # ČHMÚ WSI: Brno-Žabovřesky; 0-20000-0-11723 = Tuřany
     "hours": 12,
     "alerts": "",         # e.g. ["binary_sensor.balcony_door", "light.hallway"]
 }
@@ -127,22 +134,28 @@ def _weather(ctx, img, d, x0, x1, bottom):
         d.text(((x0 + x1) // 2, bottom // 2), f"{weather}?", font=f(12, 600), fill=ink, anchor="mm")
         return
     condition = ctx.state(weather, "cloudy")
-    temp = ctx.num(weather, attr="temperature")
-    feels = ctx.num(weather, attr="apparent_temperature")
+    seen = ctx.observed(str(o["rain_station"])) if o["observed"] else {}
+    temp = seen.get("temperature", ctx.num(weather, attr="temperature"))
+    feels = seen.get("wind_chill", ctx.num(weather, attr="apparent_temperature"))
+    wind = seen.get("wind_speed")
     outlook = day_outlook(ctx.forecast(weather, "hourly"), ctx.now, hours=int(o["hours"]), to_local=ctx.dt,
                           current_temperature=temp)
 
-    # --------------------------------------------------- now: 4 °C, max/min
+    # ------------------------------------- now: 4 °C, feels-like, wind, max/min
     ctx.paste_icon(img, WEATHER_ICONS.get(condition, "weather-cloudy"), (x0, 2), 30, ctx.accent)
     value = num(temp)
     big = f(36, 700)
     d.text((x0 + 33, 33), value, font=big, fill=ink, anchor="ls")
     d.text((x0 + 35 + d.textlength(value, font=big), 33), "°C", font=f(15, 700), fill=ink, anchor="ls")
     if feels is not None:
-        d.text((x1, 1), f"pocitově {num(feels)} °C", font=f(10), fill=ink, anchor="ra")
+        d.text((x1, 0), f"pocitově {num(feels)} °C", font=f(10), fill=ink, anchor="ra")
+    if wind is not None:
+        d.text((x1, 11), f"vítr {num(wind, 1)} m/s", font=f(10), fill=ink, anchor="ra")
     if outlook.hi is not None:
-        d.text((x1, 13), f"max {num(outlook.hi)} °C", font=f(11, 700), fill=ctx.accent, anchor="ra")
-        d.text((x1, 25), f"min {num(outlook.lo)} °C", font=f(11, 700), fill=ink, anchor="ra")
+        lo_text = f"min {num(outlook.lo)} °C"
+        d.text((x1, 23), lo_text, font=f(11, 700), fill=ink, anchor="ra")
+        d.text((x1 - d.textlength(lo_text, font=f(11, 700)) - 6, 23), f"max {num(outlook.hi)}", font=f(11, 700),
+               fill=ctx.accent, anchor="ra")
 
     # --------------------------------------------- chart: °C line, mm bars
     labels_y = bottom - 26
@@ -150,7 +163,16 @@ def _weather(ctx, img, d, x0, x1, bottom):
 
     # ---------------------------------------------- summary: when + how much
     y = bottom - 7
-    if outlook.wet:
+    rain = seen.get("rain") or {}
+    if rain.get("raining"):  # measured, so it wins over the forecast; ČHMÚ lags, hence the time
+        word = "Sněží" if outlook.snow else "Prší"
+        text = f"{word} ({rain.get('time', '?')}) {num(rain.get('last_hour', 0), 1)} mm/h"
+        if outlook.wet and outlook.rain_windows[0][0] <= ctx.now:
+            text += f" · do {outlook.rain_windows[0][1]:%H} h"
+        ctx.paste_icon(img, "umbrella", (x0, y - 7), 13, ctx.accent)
+        d.text((x0 + 15, y), truncate(d, text, f(12, 700), x1 - x0 - 15), font=f(12, 700), fill=ctx.accent,
+               anchor="lm")
+    elif outlook.wet:
         start, end, _peak = outlook.rain_windows[0]
         when = f"do {end:%H} h" if start <= ctx.now else f"{start:%H}–{end:%H} h"
         word = "Sníh" if outlook.snow else "Déšť"

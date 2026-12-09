@@ -507,3 +507,13 @@ idsjmk:
     - {line: '1', destination: Ečerova, departure: '07:53', scheduled: '07:53', delay: null, realtime: false, kind: tram}
     alerts:
     - {title: Uzavírka Lidické, lines: ['1'], type: Výluka}
+observed:
+  station: Hvězdárna Brno
+  rain_station: Žabovřesky
+  temperature: 2.4
+  humidity: 92
+  wind_speed: 3.4
+  wind_chill: -0.8
+  pressure: 1013.9
+  time: '07:25'
+  rain: {last_10min: 0.2, last_hour: 0.6, raining: true, time: '07:10'}

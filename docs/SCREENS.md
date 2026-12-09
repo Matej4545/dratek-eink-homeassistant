@@ -18,7 +18,7 @@ Bundled screens:
 
 | Screen id | Panel | Options (defaults) |
 |---|---|---|
-| `door` | 2.9" 296×128 | Front door: a narrow column of the next trams from your stop towards a stop you are going to (Brno / IDS JMK, KORDIS data with live delays), and the rest for weather: temperature now / feels-like / max / min in °C, and a chart of the next hours with temperature (°C axis) and precipitation (mm/h axis, or % chance), plus when it rains and how much. Red band for closures on those lines and open windows/doors. `stop`, `to`, `lines`, `min_minutes: 5`, `title`, `weather`, `hours: 12`, `alerts` |
+| `door` | 2.9" 296×128 | Front door: a narrow column of the next trams from your stop towards a stop you are going to (Brno / IDS JMK, KORDIS data with live delays), and the rest for weather: temperature now / feels-like (measured at Hvězdárna Brno, with wind in m/s) / max / min in °C, and a chart of the next hours with temperature (°C axis) and precipitation (mm/h axis, or % chance), plus when it rains and how much. "Raining now" from the ČHMÚ Brno-Žabovřesky gauge. Red band for closures on those lines and open windows/doors. `stop`, `to`, `lines`, `min_minutes: 5`, `title`, `weather`, `observed: true`, `rain_station`, `hours: 12`, `alerts` |
 | `going_out` | 2.9" 296×128 | What to wear, umbrella, slippery/storm/wind/UV warnings, the next hours as a chart, when it gets dark, the next calendar events, red band for `alerts`. `weather`, `hours: 12`, `calendar`, `sun: sun.sun`, `alerts` |
 | `mini_weather` | 2.9" 296×128 | `weather: weather.forecast_home` |
 | `mini_departures` | 2.9" 296×128 | `stop_id`, `title` (stop name), `limit: 4`, plus the same `destinations` / `exclude` / `lines` / `min_minutes` filters as `door` |
@@ -203,7 +203,7 @@ The `ctx` object provides:
 
 - **Data:** `state`, `attr`, `num`, `entity`, `forecast(entity, "hourly"|"daily")`,
   `history(entity, hours)`, `transit(stop_id, limit)`, `idsjmk(stop, to, limit)` (Brno,
-  live delays), `calendar(entity, hours)`,
+  live delays), `observed(rain_station)` (Brno: Hvězdárna temperature/wind, ČHMÚ rain), `calendar(entity, hours)`,
   `dt(timestamp)`, and `now` (in HA's time zone).
 - **Helpers in `dratek_screen`:** `filter_departures`, `day_outlook` (highs and
   lows, rain windows), `describe_rain`, `clothing_advice`, `active_alerts`,

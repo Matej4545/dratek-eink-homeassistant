@@ -59,11 +59,14 @@ DEBOUNCE_SECONDS = 5.0
 DEFAULT_MIN_GAP_SECONDS = 600
 MIN_GAP_FLOOR_SECONDS = 30
 RETRY_AFTER_FAILED_SEND_SECONDS = 300
-DATA_TTL_SECONDS = {"forecast": 15 * 60, "transit": 60, "idsjmk": 60, "history": 5 * 60, "calendar": 10 * 60}
+DATA_TTL_SECONDS = {
+    "forecast": 15 * 60, "transit": 60, "idsjmk": 60, "observed": 5 * 60, "history": 5 * 60, "calendar": 10 * 60,
+}
 EMPTY_DATA = {
     "forecast": [], "history": [], "calendar": [],
     "transit": {"stop_name": "", "departures": []},
     "idsjmk": {"stop_name": "", "via_name": "", "departures": [], "alerts": []},
+    "observed": {},
 }
 
 
@@ -99,6 +102,9 @@ class _HaSource:
 
     def idsjmk(self, stop: str, via: str, limit: int):
         return self._data.get(("idsjmk", stop, via, int(limit)))
+
+    def observed(self, rain_station: str):
+        return self._data.get(("observed", rain_station))
 
     def calendar(self, entity_id: str, hours: float):
         return self._data.get(("calendar", entity_id, float(hours)))
@@ -332,6 +338,10 @@ class ScreenManager:
             from .idsjmk import async_get_board
 
             return await async_get_board(self.hass, key[1], key[2], key[3])
+        if kind == "observed":
+            from .observations import async_get_observation
+
+            return await async_get_observation(self.hass, key[1])
         if kind == "history":
             _, entity_id, hours = key
             from homeassistant.components.recorder import get_instance, history

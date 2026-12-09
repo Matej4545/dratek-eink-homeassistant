@@ -24,6 +24,12 @@ State file format (YAML or JSON)::
         via_name: Moravské náměstí
         departures: [{line: "1", destination: Ečerova, departure: "07:36", scheduled: "07:33", delay: 3, realtime: true}]
         alerts: [{title: Výluka Česká, lines: ["1"], type: Výluka}]
+    observed:                            # measured weather now (what observations.py returns)
+      temperature: 2.0
+      wind_speed: 3.4
+      wind_chill: -1.5
+      time: "07:25"
+      rain: {last_10min: 0.2, last_hour: 0.6, raining: true, time: "07:10"}
 
 Live mode reads ``HA_URL`` and ``HA_TOKEN`` (a long-lived access token) from the
 environment or ``devtools/.env``. It only issues GET requests plus the
@@ -47,6 +53,7 @@ from .component import load
 
 _transit = load("transit")
 _idsjmk = load("idsjmk")
+_observations = load("observations")
 
 
 def _normalise_entity(value: Any) -> dict[str, Any]:
@@ -77,6 +84,7 @@ class StateSource:
         self.history_data: dict[str, list] = data.get("history") or {}
         self.transit_data: dict[str, dict] = data.get("transit") or {}
         self.idsjmk_data: dict[str, dict] = data.get("idsjmk") or {}
+        self.observed_data: dict[str, Any] = data.get("observed") or {}
         self.calendar_data: dict[str, list] = data.get("calendars") or {}
 
     def calendar(self, entity_id: str, hours: float) -> list[dict[str, Any]]:
@@ -137,6 +145,9 @@ class StateSource:
         clocked = StateSource({"transit": {"board": board}})
         clocked.now = self.now
         return {"alerts": [], **clocked.transit("board", limit, now)}
+
+    def observed(self, rain_station: str) -> dict[str, Any]:
+        return dict(self.observed_data)
 
     def set(self, entity_id: str, value: Any) -> None:
         """Apply a change. A dict merges attributes; a scalar replaces the state."""
@@ -249,6 +260,18 @@ class LiveSource(StateSource):
                 client = _idsjmk.Client(session, Path(__file__).resolve().parents[1] / "out" / "cache",
                                         lambda fn, *args: loop.run_in_executor(None, fn, *args))
                 return await client.board(stop, via, limit)
+
+        return asyncio.run(fetch())
+
+    def observed(self, rain_station: str) -> dict[str, Any]:
+        """Live Brno observations, fetched by the integration's own observations.py."""
+        import asyncio
+
+        import aiohttp
+
+        async def fetch() -> dict[str, Any]:
+            async with aiohttp.ClientSession() as session:
+                return await _observations.Client(session).observation(rain_station)
 
         return asyncio.run(fetch())
 

@@ -11,6 +11,7 @@ Všechny významné změny a historie verzí v projektu DRATEK eInk.
 
 ### Přidáno
 
+- Obrazovka `door` ukazuje naměřené počasí: teplotu, pocitovou teplotu a vítr (m/s) z meteostanice Hvězdárny Brno a „právě prší“ ze srážkoměru ČHMÚ Brno-Žabovřesky (`rain_station`). Data ČHMÚ chodí s až hodinovým zpožděním, proto řádek uvádí čas měření. Předpověď dál dává max/min, graf a výhled srážek. Při starých datech se použije entita `weather`; `observed: false` měření vypne.
 - `set_screen` umí `refresh_windows`: v zadaném čase dne se displej překresluje častěji, např. `[{from: "07:00", to: "08:30", seconds: 300}]` = 7:00–8:30 každých 5 minut, jinak podle obrazovky (u `door` 10 minut). Uvnitř okna se na tuto hodnotu sníží i minimální odstup mezi zápisy.
 
 ### Opraveno

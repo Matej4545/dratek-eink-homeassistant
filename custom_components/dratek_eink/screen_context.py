@@ -41,6 +41,7 @@ class Source(Protocol):
     def history(self, entity_id: str, hours: float, now: datetime) -> list[tuple[datetime, float]] | None: ...
     def transit(self, stop_id: str, limit: int) -> dict[str, Any] | None: ...
     def idsjmk(self, stop: str, via: str, limit: int) -> dict[str, Any] | None: ...
+    def observed(self, rain_station: str) -> dict[str, Any] | None: ...
     def calendar(self, entity_id: str, hours: float) -> list[dict[str, Any]] | None: ...
 
 
@@ -195,6 +196,17 @@ class RenderContext:
         stop, via, limit = str(stop).strip(), str(via).strip(), int(limit)
         empty = {"stop_name": "", "via_name": "", "departures": [], "alerts": []}
         return dict(self._ask(("idsjmk", stop, via, limit), self.source.idsjmk(stop, via, limit), empty))
+
+    def observed(self, rain_station: str = "0-203-0-11721") -> dict[str, Any]:
+        """Measured Brno weather now (observations.py).
+
+        From Hvězdárna Brno: temperature, humidity, wind_speed (m/s), wind_chill,
+        pressure and time (HH:MM) - absent when the reading is over 30 min old.
+        From the ČHMÚ station `rain_station` (default Brno-Žabovřesky):
+        rain = {last_10min, last_hour (mm), raining, time} - absent when over 2 h old.
+        """
+        rain_station = str(rain_station or "").strip()
+        return dict(self._ask(("observed", rain_station), self.source.observed(rain_station), {}))
 
     def calendar(self, entity_id: str, hours: float = 24) -> list[dict[str, Any]]:
         """Upcoming events (calendar.get_events): [{summary, start, end, location}], soonest first.
